@@ -40,7 +40,7 @@ The app depends on macOS window and Accessibility APIs, and every macOS release 
 
 ## Installation
 
-1. Download `FocusTrafficLight_v27.2.0.dmg` and open it
+1. Download `FocusTrafficLight_v27.2.1.dmg` and open it
 2. Drag **Focus TrafficLight** into the **Applications** folder next to it
 3. Grant Accessibility permission on first launch, **restart the app after granting permission**
 

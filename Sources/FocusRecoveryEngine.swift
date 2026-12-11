@@ -171,6 +171,21 @@ final class FocusRecoveryEngine {
             AppLogger.notice(
                 "Window z-order is not Space-filtered — NSWindow.windowNumbers returned nothing, falling back to CGWindowList"
             )
+
+            // A destroyed element is not proof that the user closed anything —
+            // apps emit it for child elements, and a full-screen Space is exactly
+            // where `windowNumbers` returns nothing. The CG fallback is not
+            // Space-filtered, so its frontmost window may live on another Space;
+            // activating it would leave the full-screen Space on the user's
+            // behalf. An explicit Cmd+W / Cmd+M / traffic-light trigger still
+            // recovers through the fallback, because there the user asked for
+            // focus to move.
+            if context.kind == .elementDestroyed {
+                AppLogger.notice(
+                    "Not recovering — \(context.kind.rawValue) from PID \(context.sourcePID) arrived while the window list was not Space-filtered (full-screen or Space transition)"
+                )
+                return
+            }
         }
 
         // Which display the user is working on, taken while the acted-on window is
