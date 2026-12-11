@@ -61,33 +61,6 @@ final class FocusEventMonitor {
         "com.apple.DiskImageMounter"
     ]
 
-    /// Chromium browsers destroy accessibility elements for DOM and internal
-    /// changes constantly — notably while a video is playing in full screen.
-    /// `kAXUIElementDestroyedNotification` then arrives in bursts, and the
-    /// element itself is already invalid, so the only remaining test is the
-    /// app's accessibility window count. Chasing that count during playback
-    /// sometimes catches a transient zero (measured on Edge and Chrome on
-    /// macOS 27.2.1) and recovery focuses another app, which also leaves the
-    /// video's full-screen Space. These apps do not hide themselves through an
-    /// element-destroyed notification, so the notification is simply not
-    /// observed for them. Real closes still come from Cmd+W, the close button,
-    /// and `kAXApplicationHiddenNotification` (which is observed).
-    private static let elementDestroyedNoiseBundleIdentifiers: Set<String> = [
-        "com.google.Chrome",
-        "com.google.Chrome.beta",
-        "com.google.Chrome.dev",
-        "com.google.Chrome.canary",
-        "com.microsoft.edgemac",
-        "com.microsoft.edgemac.Beta",
-        "com.microsoft.edgemac.Dev",
-        "com.microsoft.edgemac.Canary",
-        "org.chromium.Chromium",
-        "com.brave.Browser",
-        "com.vivaldi.Vivaldi",
-        "com.operasoftware.Opera",
-        "company.thebrowser.Browser"
-    ]
-
     private struct TrafficLightHit {
         let kind: FocusTriggerContext.Kind
         let pid: pid_t
@@ -471,14 +444,10 @@ final class FocusEventMonitor {
         // so it matched an unrelated window and the check then waited for that
         // window to disappear — which never happened, ending in a skipped
         // recovery.
-        var notifications: [CFString] = [kAXApplicationHiddenNotification as CFString]
-        if Self.elementDestroyedNoiseBundleIdentifiers.contains(app.bundleIdentifier ?? "") {
-            AppLogger.notice(
-                "AXUIElementDestroyed not observed for \(app.localizedName ?? "?") — browser DOM noise"
-            )
-        } else {
-            notifications.insert(kAXUIElementDestroyedNotification as CFString, at: 0)
-        }
+        let notifications: [CFString] = [
+            kAXUIElementDestroyedNotification as CFString,
+            kAXApplicationHiddenNotification as CFString
+        ]
 
         var registered = 0
         for name in notifications {

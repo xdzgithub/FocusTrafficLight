@@ -54,7 +54,7 @@ Quit
 #### 2. Trigger Recognition (Priority: Critical)
 - Keyboard and traffic light clicks capture the frontmost app and its target window at event time
 - AX `kAXUIElementDestroyedNotification` / `kAXWindowMiniaturizedNotification` are accepted only when the event PID matches the current frontmost app, acting as a fallback without letting background apps steal focus
-- Chromium browsers (Chrome, Edge, Brave, Vivaldi, Opera, Chromium, Arc) emit `kAXUIElementDestroyedNotification` continuously for DOM/internal elements, especially while a video is playing in full screen. For those bundle IDs the destroyed notification is not observed at all; real closes remain covered by `Cmd+W`, the close button, and `kAXApplicationHiddenNotification`
+- Players emit `kAXUIElementDestroyedNotification` for internal elements (Chromium browsers for DOM, local players for their own UI layers), especially while a video is full screen. An `elementDestroyed` trigger is dropped when the source app has a full-display window, detected geometrically from `CGWindowList` bounds against `CGDisplayBounds`; this is app-agnostic and needs no bundle-ID list. Real closes remain covered by `Cmd+W`, the close button, and `kAXApplicationHiddenNotification`
 - AX `kAXApplicationHiddenNotification` / `AXUIElementDestroyed` is accepted regardless of frontmost state, except when it arrives within 0.5s of `Cmd+H`
 - App-hide triggers carry no window ID: the accessibility element is destroyed before the notification arrives, so the engine waits on whether the source app still owns a visible window instead
 - A 0.2s debounce collapses rapid triggers; auto-repeat key events are ignored
@@ -87,6 +87,7 @@ Quit
 - `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements])` supplies owner PID, layer and bounds for those window numbers. These keys do not require Screen Recording; window titles do, so no title is ever read
 - If `windowNumbers` returns nothing the engine falls back to the CG list and logs that the result is not Space-filtered, rather than failing silently
 - An `elementDestroyed` trigger is dropped when that fallback is in use. The CG list can name a window on another Space, and activating it would leave a full-screen Space on the user's behalf; an explicit `Cmd+W` / `Cmd+M` / traffic-light trigger still recovers through the fallback because the user asked for focus to move
+- An `elementDestroyed` trigger is also dropped when the source app has a layer-0 window whose bounds exactly match a display's bounds. This is the app-agnostic full-screen test: a native full-screen window measured `(0, 0, 2304, 1296)` on macOS 27.2.1, identical to `CGDisplayBounds`, while the same app's normal window was `(0, 31, 2304, 1203)`
 
 #### 3b. Activation Strategy (Priority: Critical)
 - **Window-scoped activation**, matching what a user click does: the target window is first made the app's main/key window (`kAXRaiseAction` + `kAXMainAttribute` + `kAXFocusedAttribute`), then the app is activated with `activate(options: [])`. Per the header, activation without `.activateAllWindows` "brings only the main and key windows forward", so the app's windows on other displays are not raised
@@ -154,7 +155,7 @@ Quit
 6. **Slow window teardown**: the re-check gives the close animation up to 800ms to finish; if the window is still there the trigger is abandoned
 7. **Finder desktop churn**: Finder destroys and recreates its desktop element during Quick Look and desktop interactions; these are suppressed when Finder has no standard window
 8. **Activation refused**: Each activation step is verified against the frontmost app and logged, so a refusal is visible instead of silent
-9. **Browser full-screen video**: Chromium browsers emit element-destroyed noise while a video plays, and `windowNumbers` returns nothing inside the full-screen Space. The destroyed notification is not observed for those browsers, and any remaining `elementDestroyed` trigger is dropped when the window list is not Space-filtered, so recovery cannot activate a window on another Space
+9. **Full-screen video (browsers and local players)**: players emit element-destroyed noise while a video plays, and `windowNumbers` returns nothing inside the full-screen Space. An `elementDestroyed` trigger is dropped when the source app has a full-display window (geometric check) or when the window list is not Space-filtered, so recovery cannot mistake playback for a close or activate a window on another Space
 
 ## 4. Technical Specification
 
@@ -216,11 +217,11 @@ FocusTrafficLight/
 
 ## 5. Version History
 
-### v27.2.1 - Browser Full-Screen Video Noise (2026-12-11)
-- Leaving full-screen video in Chrome/Edge could hand focus to a window in another Space instead of returning to the browser. Chromium emits `kAXUIElementDestroyedNotification` continuously for DOM/internal elements, and the element is already invalid when it arrives, so the only test is the app's accessibility window count. During full-screen playback that count can transiently read zero, which looked like "the last window closed"
+### v27.2.1 - Full-Screen Video Noise, Any Player (2026-12-11)
+- Leaving full-screen video could hand focus to a window in another Space instead of returning to the player. Browsers and local players emit `kAXUIElementDestroyedNotification` for internal elements, and the element is already invalid when it arrives, so the only test is the app's accessibility window count. During full-screen playback that count can transiently read zero, which looked like "the last window closed"
 - `NSWindow.windowNumbers` returns nothing inside a full-screen Space, so recovery fell back to `CGWindowList`, which is not Space-filtered. The chosen window could belong to another Space; activating it also left the full-screen Space, which is what the user saw as "jumping to another desktop"
-- Chromium bundle IDs no longer register the element-destroyed notification at all. Real closes still come from `Cmd+W`, the close button, and `kAXApplicationHiddenNotification`. As a second line of defence, an `elementDestroyed` trigger is dropped whenever the window list is not Space-filtered; explicit keyboard/click triggers still use the fallback
-- Reproduced from the unified log: Edge full-screen Bilibili playback, repeated element-destroyed events, `windowNumbers` returning nothing, then `accessibility-count-zero` → `Focusing: Google Chrome window=148374`; Dock logs show the Edge FullscreenSpace switching back at the same moment
+- The fix is app-agnostic, not a browser bundle-ID list. An `elementDestroyed` trigger is dropped when the source app has a layer-0 window whose bounds exactly match a display's bounds — measured on macOS 27.2.1: full screen `(0, 0, 2304, 1296)` equals `CGDisplayBounds`, while the normal window is `(0, 31, 2304, 1203)`. It is also dropped whenever the window list is not Space-filtered. Explicit keyboard/click triggers still use the fallback
+- Reproduced from the unified log: Edge full-screen Bilibili playback, repeated element-destroyed events, `windowNumbers` returning nothing, then `accessibility-count-zero` → `Focusing: Google Chrome window=148374`; Dock logs show the Edge FullscreenSpace switching back at the same moment. The geometry check was validated separately with a native full-screen test window
 
 ### v27.2.0 - In-App Updates, Visible Version, macOS-Aligned Versioning (2026-11-02)
 - Versions now track the macOS version: `V<major>.<minor>.<patch>`, so the release for macOS 27.2 is V27.2.0 and its fixes are V27.2.1, … The patch counts fixes within that macOS release

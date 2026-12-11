@@ -166,6 +166,20 @@ final class FocusRecoveryEngine {
             return
         }
 
+        // A full-screen window owns a Space of its own, and while it is up the
+        // app may still destroy child elements (browsers do this continuously
+        // during video playback, and local players do it too). That is not a
+        // user close. The check is geometric and app-agnostic, so it covers any
+        // player without naming bundle IDs. Explicit Cmd+W / Cmd+M / traffic-light
+        // triggers are never dropped here.
+        if context.kind == .elementDestroyed,
+           windowOrder.hasFullScreenWindow(ownerPID: context.sourcePID) {
+            AppLogger.notice(
+                "Not recovering — \(context.kind.rawValue) from PID \(context.sourcePID) arrived while the app had a full-screen window"
+            )
+            return
+        }
+
         let snapshot = windowOrder.takeSnapshot()
         if !snapshot.isSpaceFiltered {
             AppLogger.notice(

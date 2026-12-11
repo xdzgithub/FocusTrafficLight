@@ -2,25 +2,26 @@
 
 ## v27.2.1 - 2026-12-11
 
-修复：Chrome / Edge 全屏播放视频后退出全屏，焦点有时不回原浏览器，而是跳到另一个 Space 或另一个应用。
+修复：全屏播放视频后退出全屏，焦点有时不回原应用，而是跳到另一个 Space 或另一个应用。浏览器和本地播放器都受影响。
 
 ### 现象
-- 在 Chrome / Edge 里全屏播放 B 站等视频，退出全屏时焦点被切到其他应用的窗口；该窗口可能位于另一个 Space，系统随之切换桌面。
+- 在 Chrome / Edge 或本地播放器中全屏播放视频，退出全屏时焦点被切到其他应用的窗口；该窗口可能位于另一个 Space，系统随之切换桌面。
 - 只在播放器全屏期间出现，普通窗口的关闭、最小化、隐藏不受影响。
 
 ### 根因
-- Chromium 浏览器会为 DOM 和内部元素的变化持续发出 `AXUIElementDestroyed`，全屏播放时尤其密集。通知到达时元素已经失效，无法判断它是不是窗口，只能看该应用的 AX 窗口数；播放器全屏期间这个数会短暂变成 0，被误判为“关掉了最后一个窗口”。
+- 播放器会为内部元素的变化持续发出 `AXUIElementDestroyed`（Chromium 浏览器用于 DOM，本地播放器用于自己的界面层），全屏播放时尤其密集。通知到达时元素已经失效，无法判断它是不是窗口，只能看该应用的 AX 窗口数；全屏期间这个数会短暂变成 0，被误判为“关掉了最后一个窗口”。
 - 同时，macOS 27 在全屏 Space 中让 `NSWindow.windowNumbers` 返回空，应用回退到 `CGWindowList`。该列表不按 Space 过滤，最前面的窗口可能属于另一个 Space；激活它就会把用户带出全屏 Space。
-- 触发条件是两者叠加：一次浏览器内部元素的销毁，加上一次跨 Space 的候选窗口选择。
+- 触发条件是两者叠加：一次播放器内部元素的销毁，加上一次跨 Space 的候选窗口选择。
 
 ### 修复
-- 不再为 Chromium 系浏览器注册 `kAXUIElementDestroyedNotification`。真实的关窗仍由 `Cmd+W`、红灯点击和 `kAXApplicationHiddenNotification` 覆盖。
-- `elementDestroyed` 触发时，如果 `NSWindow.windowNumbers` 没有返回活动 Space 的窗口（全屏 Space 或 Space 切换中），直接跳过恢复；显式 `Cmd+W` / `Cmd+M` / 红绿灯点击仍按原逻辑工作。
-- 两项修改互为兜底：即使某个 Chromium 变体的 bundle ID 未命中，非 Space 过滤的窗口列表也不会再触发跨 Space 的焦点移动。
+- 新增通用的全屏判定，不针对任何应用或 bundle ID：如果触发源应用有一个 layer 0 窗口的 bounds 正好等于某块显示器的完整 bounds，就认为它正在全屏；此时 `elementDestroyed` 触发直接跳过恢复。实测全屏窗口为 `(0, 0, 2304, 1296)`，与显示器 bounds 完全一致，而普通窗口为 `(0, 31, 2304, 1203)`（不含菜单栏和 Dock）。
+- `elementDestroyed` 触发时，如果 `NSWindow.windowNumbers` 没有返回活动 Space 的窗口（全屏 Space 或 Space 切换中），直接跳过恢复。
+- 显式 `Cmd+W` / `Cmd+M` / 红绿灯点击仍按原逻辑工作，不受以上两条影响。
 
 ### 验证
 - 系统日志复现：Edge 全屏播放 B 站时，`AXUIElementDestroyed` 多次触发，`NSWindow.windowNumbers` 返回空；`accessibility-count-zero` 后应用执行 `Focusing: Google Chrome window=148374`。Dock 日志显示同一时刻 Edge 的 FullscreenSpace 才刚切回普通 Space。
-- Release 构建通过。启动日志确认 `AXUIElementDestroyed not observed for Google Chrome — browser DOM noise`，重启后 Chrome 的 element-destroyed 触发为 0。
+- 用一个原生 AppKit 测试窗口实测全屏前后的 `CGWindowList` bounds：全屏后为 `(0, 0, 2304, 1296)`，与 `CGDisplayBounds` 完全一致；普通窗口为 `(100, 844, 500, 352)`。
+- Release 构建通过。
 
 ## v27.2.0 - 2026-11-02
 

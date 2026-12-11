@@ -261,6 +261,43 @@ final class WindowOrderService {
         }
     }
 
+    /// Whether `pid` currently has a normal window covering an entire display.
+    ///
+    /// macOS 27 exposes no public "is full screen" attribute (the AX
+    /// `AXFullScreen` attribute is not in the SDK), so this uses window-server
+    /// geometry. A full-screen window is sized to the display's full bounds —
+    /// measured on macOS 27.2.1: a native full-screen window was
+    /// `(0, 0, 2304, 1296)`, exactly the display bounds, while the same app's
+    /// normal window was `(0, 31, 2304, 1203)` (menu bar and Dock excluded).
+    /// Borders and the menu bar are gone in full screen, so an exact match is a
+    /// strong signal. This is deliberately app-agnostic: browsers and local
+    /// video players all produce a full-display window, without naming bundle
+    /// IDs.
+    func hasFullScreenWindow(ownerPID pid: pid_t) -> Bool {
+        let displays = Self.activeDisplayBounds()
+        guard !displays.isEmpty else { return false }
+
+        let list = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+
+        return list.contains { entry in
+            guard (entry[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (entry[kCGWindowLayer as String] as? Int) == 0,
+                  let dict = entry[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: dict as CFDictionary) else {
+                return false
+            }
+            return displays.contains { display in
+                abs(rect.minX - display.bounds.minX) <= 2 &&
+                    abs(rect.minY - display.bounds.minY) <= 2 &&
+                    abs(rect.width - display.bounds.width) <= 2 &&
+                    abs(rect.height - display.bounds.height) <= 2
+            }
+        }
+    }
+
     /// Whether `pid` has a normal window on `displayID` other than `excluding`.
     ///
     /// Used to decide whether dismissing a window leaves the app something to show
